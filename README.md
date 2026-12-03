@@ -17,6 +17,15 @@ Aether SD-Core. It is the Kubernetes form of `aether-docker-components/ims`
 The N5 proxy that the Docker Compose deployment had is gone: the P-CSCF calls the AF of the SD-Core
 (`5g-control-plane`, `config.af`) at `af.<sd-core namespace>.svc.cluster.local:7782`, in the same cluster.
 
+## Versioning
+
+The chart's version is taken from the `VERSION` file when it is published; the `version` field in
+`ims/Chart.yaml` stays at `0.0.0` and is not edited in pull requests.
+
+Only releases are published. A merge to `main` that sets `VERSION` to a release, for example `0.0.2`,
+tags `v0.0.2` and publishes the chart as `0.0.2`; the version then moves on to `0.0.3-dev`. Merges with
+`VERSION` at a `-dev` version publish nothing.
+
 ## Install
 
 ```
