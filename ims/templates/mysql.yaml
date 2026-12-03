@@ -1,0 +1,121 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.mysql.deploy }}
+{{- if and .Values.mysql.persistence.enabled (not .Values.mysql.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql
+  labels:
+{{ tuple "mysql" . | include "ims.labels" | indent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.mysql.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.mysql.persistence.size }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  labels:
+{{ tuple "mysql" . | include "ims.labels" | indent 4 }}
+spec:
+  selector:
+{{ tuple "mysql" . | include "ims.labels" | indent 4 }}
+  ports:
+    - name: mysql
+      port: 3306
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  labels:
+{{ tuple "mysql" . | include "ims.labels" | indent 4 }}
+spec:
+  replicas: 1
+  # One writer on one volume: the old pod must be gone before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+{{ tuple "mysql" . | include "ims.labels" | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ tuple "mysql" . | include "ims.labels" | indent 8 }}
+    spec:
+      {{- include "ims.podCommon" . | nindent 6 }}
+      {{- include "ims.nodeSelector" (dict "ctx" . "host" false) | nindent 6 }}
+      initContainers:
+        # A Docker volume starts as a copy of the image's /var/lib/mysql, an initialised data
+        # directory the server can start on. A Kubernetes volume starts empty and owned by root,
+        # on which the image's start-up fails ("Starting MySQL database server mysqld ...fail!").
+        - name: init-data
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.mysql }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              if [ ! -d /data/mysql ]; then
+                if [ -d /var/lib/mysql/mysql ]; then
+                  cp -a /var/lib/mysql/. /data/
+                else
+                  mysqld --initialize-insecure --user=mysql --datadir=/data
+                fi
+              fi
+              chown mysql:mysql /data
+              ls -ld /data
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              {{- if .Values.mysql.persistence.enabled }}
+              subPath: data
+              {{- end }}
+      containers:
+        - name: mysql
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.mysql }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          ports:
+            - containerPort: 3306
+          # The image's own start-up restarts the server before it opens the port to the network.
+          startupProbe:
+            tcpSocket:
+              port: 3306
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 3306
+            periodSeconds: 10
+          {{- with .Values.mysql.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+              {{- if .Values.mysql.persistence.enabled }}
+              # The volume's root can hold lost+found, which an empty data directory must not.
+              subPath: data
+              {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.mysql.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.mysql.persistence.existingClaim | default "mysql" }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}

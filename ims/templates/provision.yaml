@@ -1,0 +1,73 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if and .Values.provisioning.enabled .Values.pyhss.deploy }}
+{{- if not .Values.provisioning.subscribers }}
+{{- fail "provisioning.enabled needs at least one range in provisioning.subscribers" }}
+{{- end }}
+{{- /* Hooks, so that the Job runs after the install and again after every upgrade. */}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyhss-provision
+  labels:
+{{ tuple "pyhss-provision" . | include "ims.labels" | indent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  "provision.py": {{ .Files.Get "files/provision/provision.py" | toJson }}
+  "subscribers.json": {{ include "ims.provisionConfig" . | toJson }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pyhss-provision
+  labels:
+{{ tuple "pyhss-provision" . | include "ims.labels" | indent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+{{ tuple "pyhss-provision" . | include "ims.labels" | indent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "ims.podCommon" . | nindent 6 }}
+      {{- include "ims.nodeSelector" (dict "ctx" . "host" false) | nindent 6 }}
+      containers:
+        - name: provision
+          # The PyHSS image has Python 3, which the script needs.
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.pyhss }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python3", "/scripts/provision.py"]
+          env:
+            - name: PYHSS_URL
+              value: "http://pyhss:{{ .Values.pyhss.api.port }}"
+            - name: CONFIG
+              value: /scripts/subscribers.json
+            {{- with .Values.provisioning.provisioningKey }}
+            - name: PROVISIONING_KEY
+              value: {{ . | quote }}
+            {{- end }}
+          {{- with .Values.provisioning.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: pyhss-provision
+{{- end }}

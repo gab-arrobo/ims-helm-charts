@@ -1,0 +1,106 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.dns.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dns
+  labels:
+{{ tuple "dns" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "dns") | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns
+  labels:
+{{ tuple "dns" . | include "ims.labels" | indent 4 }}
+spec:
+  clusterIP: {{ include "ims.dnsClusterIP" . | trim }}
+  selector:
+{{ tuple "dns" . | include "ims.labels" | indent 4 }}
+  ports:
+    - name: dns-udp
+      port: 53
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns
+  labels:
+{{ tuple "dns" . | include "ims.labels" | indent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+{{ tuple "dns" . | include "ims.labels" | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ tuple "dns" . | include "ims.labels" | indent 8 }}
+      annotations:
+        checksum/config: {{ include "ims.configData" (dict "ctx" . "dir" "dns") | sha256sum | quote }}
+    spec:
+      {{- include "ims.podCommon" . | nindent 6 }}
+      {{- include "ims.nodeSelector" (dict "ctx" . "host" false) | nindent 6 }}
+      containers:
+        - name: dns
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.dns }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: MCC
+              value: {{ .Values.mcc | quote }}
+            - name: MNC
+              value: {{ .Values.mnc | quote }}
+            - name: PCSCF_IP
+              value: {{ required "pcscfIp must be set" .Values.pcscfIp | quote }}
+            - name: DOCKER_HOST_IP
+              value: {{ required "pcscfIp must be set" .Values.pcscfIp | quote }}
+          command: ["bash", "-c"]
+          args:
+            - |
+              # The zone answers with the addresses of the components' Services, which
+              # exist from the install on but are only known by name here.
+              resolve() {
+                local ip
+                until ip=$(getent ahostsv4 "$1" | awk 'NR==1{print $1}') && [ -n "$ip" ]; do sleep 2; done
+                echo "$ip"
+              }
+              export DNS_IP=$(resolve dns) ICSCF_IP=$(resolve icscf) SCSCF_IP=$(resolve scscf) \
+                     PYHSS_IP=$(resolve pyhss) SMSC_IP=$(resolve smsc)
+              # Names outside the IMS zones (mysql, the AF, ...) go to the cluster DNS.
+              export FORWARDER_IP=$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)
+              exec /mnt/dns/dns_init.sh
+          ports:
+            - containerPort: 53
+              protocol: UDP
+            - containerPort: 53
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: 53
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 53
+            periodSeconds: 10
+          {{- with .Values.dns.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /mnt/dns
+      volumes:
+        {{- include "ims.configVolume" (dict "ctx" . "dir" "dns" "name" "dns") | nindent 8 }}
+{{- end }}

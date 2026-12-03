@@ -1,0 +1,93 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.pyhss.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyhss
+  labels:
+{{ tuple "pyhss" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "pyhss") | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pyhss
+  labels:
+{{ tuple "pyhss" . | include "ims.labels" | indent 4 }}
+spec:
+  type: {{ .Values.pyhss.api.serviceType }}
+  selector:
+{{ tuple "pyhss" . | include "ims.labels" | indent 4 }}
+  ports:
+    - name: diameter
+      port: {{ .Values.pyhss.diameterPort }}
+      protocol: TCP
+    - name: api
+      port: {{ .Values.pyhss.api.port }}
+      protocol: TCP
+      {{- if and (eq .Values.pyhss.api.serviceType "NodePort") .Values.pyhss.api.nodePort }}
+      nodePort: {{ .Values.pyhss.api.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pyhss
+  labels:
+{{ tuple "pyhss" . | include "ims.labels" | indent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+{{ tuple "pyhss" . | include "ims.labels" | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ tuple "pyhss" . | include "ims.labels" | indent 8 }}
+      annotations:
+        checksum/config: {{ include "ims.configData" (dict "ctx" . "dir" "pyhss") | sha256sum | quote }}
+    spec:
+      {{- include "ims.podCommon" . | nindent 6 }}
+      {{- include "ims.podDns" . | nindent 6 }}
+      {{- include "ims.nodeSelector" (dict "ctx" . "host" false) | nindent 6 }}
+      containers:
+        - name: pyhss
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.pyhss }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            {{- include "ims.commonEnv" . | nindent 12 }}
+            - name: PYHSS_IP
+              value: "$(POD_IP)"
+          ports:
+            - containerPort: {{ .Values.pyhss.diameterPort }}
+            - containerPort: {{ .Values.pyhss.api.port }}
+          # Waits for MySQL, then starts the API, Diameter and HSS services in turn.
+          startupProbe:
+            tcpSocket:
+              port: {{ .Values.pyhss.api.port }}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: {{ .Values.pyhss.diameterPort }}
+            periodSeconds: 10
+          {{- with .Values.pyhss.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /mnt/pyhss
+            - name: logs
+              mountPath: /pyhss/log
+      volumes:
+        {{- include "ims.configVolume" (dict "ctx" . "dir" "pyhss" "name" "pyhss") | nindent 8 }}
+        - name: logs
+          emptyDir: {}
+{{- end }}

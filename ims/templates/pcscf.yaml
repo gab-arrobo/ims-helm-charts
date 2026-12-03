@@ -1,0 +1,18 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.pcscf.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pcscf
+  labels:
+{{ tuple "pcscf" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "pcscf") | indent 2 }}
+---
+{{ include "ims.kamailio" (dict "ctx" . "name" "pcscf" "ipVar" "PCSCF_IP" "ipValue" (required "pcscfIp must be set to the address of the node that runs the P-CSCF and RTPengine" .Values.pcscfIp) "port" 0 "hostNet" true "privileged" .Values.pcscf.nonlocalBind "extraEnv" (include "ims.pcscfEnv" .)) }}
+{{- end }}

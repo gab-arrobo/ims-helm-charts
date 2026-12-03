@@ -1,0 +1,35 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.smsc.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smsc
+  labels:
+{{ tuple "smsc" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "smsc") | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smsc
+  labels:
+{{ tuple "smsc" . | include "ims.labels" | indent 4 }}
+spec:
+  selector:
+{{ tuple "smsc" . | include "ims.labels" | indent 4 }}
+  ports:
+    - name: sip-udp
+      port: {{ .Values.smsc.sipPort }}
+      protocol: UDP
+    - name: sip-tcp
+      port: {{ .Values.smsc.sipPort }}
+      protocol: TCP
+---
+{{ include "ims.kamailio" (dict "ctx" . "name" "smsc" "ipVar" "SMSC_IP" "ipValue" "$(POD_IP)" "port" .Values.smsc.sipPort "hostNet" false "privileged" false) }}
+{{- end }}

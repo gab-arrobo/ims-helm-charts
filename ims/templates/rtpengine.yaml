@@ -1,0 +1,78 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.rtpengine.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rtpengine
+  labels:
+{{ tuple "rtpengine" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "rtpengine") | indent 2 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtpengine
+  labels:
+{{ tuple "rtpengine" . | include "ims.labels" | indent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+{{ tuple "rtpengine" . | include "ims.labels" | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ tuple "rtpengine" . | include "ims.labels" | indent 8 }}
+      annotations:
+        checksum/config: {{ include "ims.configData" (dict "ctx" . "dir" "rtpengine") | sha256sum | quote }}
+    spec:
+      {{- include "ims.podCommon" . | nindent 6 }}
+      # The media of the UEs reaches the node's address, as it does with the P-CSCF.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- include "ims.nodeSelector" (dict "ctx" . "host" true) | nindent 6 }}
+      containers:
+        - name: rtpengine
+          image: {{ .Values.images.repository }}{{ .Values.images.tags.rtpengine }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            privileged: true
+            capabilities:
+              add: ["NET_ADMIN"]
+          env:
+            - name: TABLE
+              value: "0"
+            - name: INTERFACE
+              value: {{ required "pcscfIp must be set" .Values.pcscfIp | quote }}
+            - name: LISTEN_NG
+              value: "{{ required "pcscfIp must be set" .Values.pcscfIp }}:{{ .Values.rtpengine.ngPort }}"
+            # The image takes the address from the last line of /etc/hosts, which on the node's
+            # network is whatever the host lists last: an address that is not the node's.
+            - name: LISTEN_CLI
+              value: "127.0.0.1:9901"
+            - name: PIDFILE
+              value: /run/ngcp-rtpengine-daemon.pid
+            - name: PORT_MIN
+              value: {{ .Values.rtpengine.portMin | quote }}
+            - name: PORT_MAX
+              value: {{ .Values.rtpengine.portMax | quote }}
+            - name: NO_FALLBACK
+              value: "no"
+            - name: TOS
+              value: "184"
+          {{- with .Values.rtpengine.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /mnt/rtpengine
+      volumes:
+        {{- include "ims.configVolume" (dict "ctx" . "dir" "rtpengine" "name" "rtpengine") | nindent 8 }}
+{{- end }}

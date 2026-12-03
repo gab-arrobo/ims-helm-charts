@@ -1,0 +1,377 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+name: Release Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  tag-github:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    outputs:
+      changed: ${{ steps.version-change.outputs.changed }}
+      version: ${{ steps.version-change.outputs.version }}
+      release_branch: ${{ steps.version-change.outputs.release_branch }}
+      version_branch: ${{ steps.version-change.outputs.version_branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Get changes
+        id: version-file
+        run: |
+          if git diff --name-only ${{ github.event.before }} ${{ github.event.after }} | grep VERSION; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            version_before=$(git show ${{ github.event.before }}:VERSION)
+            echo "version_before=$version_before" >> $GITHUB_OUTPUT
+          else
+            echo "VERSION file was not changed"
+          fi
+
+      - name: Validate change in version file
+        id: version-change
+        if: steps.version-file.outputs.changed == 'true'
+        run: |
+          version=$(cat VERSION)
+          version_before_full=${{ steps.version-file.outputs.version_before }}
+          version_before=${version_before_full::-4}
+          echo "version=$version"
+          echo "version_before=$version_before"
+          validate="^[0-9]+\.[0-9]+\.[0-9]+$"
+
+          if [[ $version =~ $validate ]]; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "version=$version" >> $GITHUB_OUTPUT
+          else
+            echo "Version change not for release"
+          fi
+
+          if [[ $version_before =~ $validate ]]; then
+            IFS='.' read -r major minor patch <<< "$version"
+            IFS='.' read -r major_b minor_b patch_b <<< "$version_before"
+            if [[ "$major" -ne "$major_b" ]] || [[ "$minor" -ne "$minor_b" ]]; then
+              version_branch="$major_b.$minor_b"
+              echo "release_branch=true" >> $GITHUB_OUTPUT
+              echo "version_branch=$version_branch" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "Version change not for branch release"
+          fi
+
+      - name: Create release using REST API
+        if: steps.version-change.outputs.changed == 'true'
+        run: |
+          curl --fail-with-body --show-error -L \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.GH_ONF_BOT_PAT }}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/${{ github.repository }}/releases \
+            -d '{
+              "tag_name": "v${{ steps.version-change.outputs.version }}",
+              "target_commitish": "${{ github.sha }}",
+              "name": "v${{ steps.version-change.outputs.version }}",
+              "draft": false,
+              "prerelease": false,
+              "generate_release_notes": true
+              }'
+
+  update-version:
+    needs: tag-github
+    runs-on: ubuntu-latest
+    if: needs.tag-github.outputs.changed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Increment version
+        env:
+          VERSION: ${{ needs.tag-github.outputs.version }}
+        run: |
+          IFS='.' read -r major minor patch <<< "$VERSION"
+          patch_update=$((patch+1))
+          NEW_VERSION="$major.$minor.$patch_update-dev"
+          echo $NEW_VERSION > VERSION
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GH_ONF_BOT_PAT }}
+          commit-message: Update version
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          signoff: true
+          branch: version-update
+          title: Update version
+          body: |
+            Update VERSION file
+          add-paths: |
+            VERSION
+
+  publish:
+    runs-on: ubuntu-latest
+    if: github.repository_owner == 'opennetworkinglab'
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CHARTS_DIR: charts
+      UMBRELLA_CHARTS: ./sdcore-helm-charts
+      REGISTRY: ghcr.io
+    steps:
+      # The commit that triggered this run (checkout's default), not the tip of
+      # the branch: with a later push already on main, the branch tip would be
+      # published under this run's version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: latest
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Every chart is published with the version from VERSION: X.Y.Z as is,
+      # X.Y.Z-dev as the pre-release X.Y.Z-dev.<run number>. It is set here, in
+      # the checkout only, so pull requests never edit chart versions.
+      - name: Set chart versions from VERSION
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          base=$(tr -d '[:space:]' < VERSION)
+          if [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="$base"
+          elif [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev$ ]]; then
+            version="$base.$RUN_NUMBER"
+          else
+            echo "::error::VERSION is '$base', expected X.Y.Z or X.Y.Z-dev"
+            exit 1
+          fi
+          export CHART_VERSION="$version"
+          for chart in */Chart.yaml; do
+            yq -i '.version = strenv(CHART_VERSION)' "$chart"
+            yq -i '(.dependencies[]? | select(.repository | test("^file://")) | .version) = strenv(CHART_VERSION)' "$chart"
+          done
+          echo "📌 Publishing every chart as $CHART_VERSION"
+
+      - name: Find, package and publish charts
+        run: |
+          # Create unique temporary directory
+          TEMP_DIR=$(mktemp -d -t helm-charts-XXXXXX)
+          echo "📁 Created temporary directory: $TEMP_DIR"
+
+          # Set up cleanup trap
+          cleanup() {
+            if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then
+              echo "🧹 Cleaning up temporary directory: $TEMP_DIR"
+              rm -rf "$TEMP_DIR"
+            fi
+          }
+          trap cleanup EXIT INT TERM
+
+          rm -rf "${{ env.CHARTS_DIR }}" && mkdir -p "${{ env.CHARTS_DIR }}"
+
+          # Initialize counters explicitly
+          SUCCESS_COUNT=0
+          SKIPPED_COUNT=0
+          FAILURE_COUNT=0
+
+          # Function to check if chart version exists
+          check_chart_exists() {
+            local chart_name="$1"
+            local chart_version="$2"
+            local registry_url="oci://${{ env.REGISTRY }}/${{ github.repository_owner }}"
+
+            echo "🔍 Checking if $chart_name:$chart_version exists..."
+
+            # Try to pull the chart to our shared temp directory
+            if helm pull "$registry_url/$chart_name" --version "$chart_version" --destination "$TEMP_DIR" >/dev/null 2>&1; then
+              echo "📦 Chart $chart_name:$chart_version already exists"
+              # Clean up the downloaded file
+              rm -f "$TEMP_DIR/$chart_name-$chart_version.tgz" 2>/dev/null || true
+              return 0
+            else
+              echo "✨ Chart $chart_name:$chart_version does not exist, will publish"
+              return 1
+            fi
+          }
+
+          # Function to process a chart (individual or umbrella)
+          process_chart() {
+            local chart_dir="$1"
+            local chart_type="$2"
+            local chart_info
+            local chart_name
+            local chart_version
+            local dependency_chart_dir
+            local dependency_repo
+
+            update_chart_dependencies() {
+              local dependency_chart_dir="$1"
+
+              echo "↘️  Preparing dependency chart: $dependency_chart_dir"
+              if [ ! -f "$dependency_chart_dir/Chart.yaml" ] && [ ! -f "$dependency_chart_dir/requirements.yaml" ]; then
+                echo "❌ Expected dependency chart metadata not found at $dependency_chart_dir"
+                FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                return 1
+              fi
+
+              if ! pushd "$dependency_chart_dir" >/dev/null; then
+                echo "❌ Failed to enter dependency chart directory: $dependency_chart_dir"
+                FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                return 1
+              fi
+
+              if ! helm dependency update .; then
+                echo "❌ Failed to update dependencies for $dependency_chart_dir"
+                FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                popd >/dev/null || true
+                return 1
+              fi
+
+              if ! popd >/dev/null; then
+                echo "❌ Failed to leave dependency chart directory: $dependency_chart_dir"
+                FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                return 1
+              fi
+
+              return 0
+            }
+
+            echo "🔄 Processing $chart_type chart: $chart_dir"
+
+            if ! chart_info=$(helm show chart "$chart_dir"); then
+              echo "❌ Failed to read chart information from $chart_dir"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+
+            if [ -z "$chart_info" ]; then
+              echo "❌ Failed to read chart information from $chart_dir"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+
+            chart_name=$(echo "$chart_info" | grep '^name:' | awk '{print $2}' | tr -d '\r')
+            chart_version=$(echo "$chart_info" | grep '^version:' | awk '{print $2}' | tr -d '\r')
+
+            if [ -z "$chart_name" ] || [ -z "$chart_version" ]; then
+              echo "❌ Could not extract chart name or version from $chart_dir"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+
+            if check_chart_exists "$chart_name" "$chart_version"; then
+              echo "⏭️  Skipping $chart_type chart $chart_name:$chart_version (already exists)"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              return 0
+            fi
+
+            if [[ "$chart_dir" == "${{ env.UMBRELLA_CHARTS }}" ]]; then
+              while IFS= read -r dependency_repo; do
+                [ -z "$dependency_repo" ] && continue
+
+                if ! dependency_chart_dir=$(cd "$chart_dir" && cd "$dependency_repo" 2>/dev/null && pwd -P); then
+                  echo "❌ Failed to resolve umbrella dependency path: $dependency_repo"
+                  FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                  return 1
+                fi
+
+                if [ -z "$dependency_chart_dir" ]; then
+                  echo "❌ Failed to resolve umbrella dependency path: $dependency_repo"
+                  FAILURE_COUNT=$((FAILURE_COUNT + 1))
+                  return 1
+                fi
+
+                if ! update_chart_dependencies "$dependency_chart_dir"; then
+                  return 1
+                fi
+              done < <(
+                grep -E 'repository:[[:space:]]*"?file://' "$chart_dir/Chart.yaml" \
+                  | sed -E 's/.*repository:[[:space:]]*"?file:\/\/([^"[:space:]]+)"?.*/\1/'
+              )
+            fi
+
+            if ! helm dependency update "$chart_dir"; then
+              echo "❌ Failed to update dependencies for $chart_dir"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+
+            if ! helm package "$chart_dir" --destination "${{ env.CHARTS_DIR }}"; then
+              echo "❌ Failed to package chart $chart_dir"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+
+            echo "📦 Publishing $chart_type chart $chart_name:$chart_version to OCI registry"
+
+            if helm push "${{ env.CHARTS_DIR }}/$chart_name-$chart_version.tgz" \
+              "oci://${{ env.REGISTRY }}/${{ github.repository_owner }}"; then
+              echo "✅ Successfully pushed $chart_type chart $chart_name:$chart_version"
+              SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+              return 0
+            else
+              echo "❌ Failed to push $chart_type chart $chart_name:$chart_version"
+              FAILURE_COUNT=$((FAILURE_COUNT + 1))
+              return 1
+            fi
+          }
+
+          echo "🚀 Starting individual charts processing..."
+          for dir in $(find . -maxdepth 1 -mindepth 1 -type d); do
+            if [[ -f "$dir/Chart.yaml" ]] && [[ "$dir" != "${{ env.UMBRELLA_CHARTS }}" ]]; then
+              process_chart "$dir" "individual"
+            fi
+          done
+
+          echo ""
+          echo "🚀 Starting umbrella chart processing..."
+          if [[ -f "${{ env.UMBRELLA_CHARTS }}/Chart.yaml" ]]; then
+            process_chart "${{ env.UMBRELLA_CHARTS }}" "umbrella"
+          else
+            echo "ℹ️  No umbrella chart found at ${{ env.UMBRELLA_CHARTS }}"
+          fi
+
+          echo ""
+          echo "📊 Final Summary:"
+          echo "  ✅ Successfully published: $SUCCESS_COUNT"
+          echo "  ⏭️  Skipped (already exists): $SKIPPED_COUNT"
+          echo "  ❌ Failed: $FAILURE_COUNT"
+          echo "  📈 Total processed: $((SUCCESS_COUNT + SKIPPED_COUNT + FAILURE_COUNT))"
+
+          if [ "$FAILURE_COUNT" -gt 0 ]; then
+            echo "❌ Workflow failed due to $FAILURE_COUNT chart(s) failing to publish"
+            exit 1
+          else
+            echo "🎉 All charts processed successfully!"
+          fi
+
+      - name: List published charts
+        if: always()
+        run: |
+          echo "📋 Charts in build directory:"
+          if ls "${{ env.CHARTS_DIR }}"/*.tgz >/dev/null 2>&1; then
+            ls -la "${{ env.CHARTS_DIR }}"/*.tgz
+          else
+            echo "No chart packages found in build directory"
+          fi

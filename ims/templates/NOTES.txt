@@ -1,0 +1,12 @@
+{{- /*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/ -}}
+IMS installed in namespace {{ .Release.Namespace }}.
+
+  P-CSCF (SIP)   {{ .Values.pcscfIp }}:5060 on the node (set it as pcscfInfos.ipv4 of the SMF)
+  RTPengine      {{ .Values.pcscfIp }}:{{ .Values.rtpengine.ngPort }} (ng), media {{ .Values.rtpengine.portMin }}-{{ .Values.rtpengine.portMax }}/udp
+  AF (N5)        http://{{ .Values.af.host }}:{{ .Values.af.port }}/api/nf
+
+Provision the subscribers through the PyHSS API (service pyhss, port {{ .Values.pyhss.api.port }}).

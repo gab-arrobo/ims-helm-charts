@@ -1,0 +1,31 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+on:
+  schedule:
+    - cron: "0 0 * * 1,4"  # Mondays and Thursdays
+
+permissions:
+  issues: write
+  pull-requests: write
+  contents: read
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/stale@v11.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          stale-issue-message: 'This issue has been stale for 120 days and will be closed in 15 days. Comment to keep it open.'
+          stale-pr-message: 'This pull request has been stale for 120 days and will be closed in 15 days. Comment to keep it open.'
+          stale-issue-label: 'stale/issue'
+          stale-pr-label: 'stale/pr'
+          days-before-stale: 120
+          days-before-close: 15
+          exempt-issue-labels: 'important,bug'
+          exempt-pr-labels: 'work-in-progress'

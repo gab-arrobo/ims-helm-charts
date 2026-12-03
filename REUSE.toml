@@ -1,0 +1,25 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+version = 1
+
+# Configuration files of the IMS components, taken from aether-docker-components/ims,
+# which took them from docker_open5gs (https://github.com/herlesupreeth/docker_open5gs).
+# Some of them are in turn adapted from the Kamailio and SEMS sample configurations.
+[[annotations]]
+path = "ims/files/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2020-2025 Supreeth Herle"
+SPDX-License-Identifier = "BSD-2-Clause"
+
+# Files of the above that Intel Corporation modified.
+[[annotations]]
+path = [
+  "ims/files/dns/dns_init.sh",
+  "ims/files/dns/named.conf",
+  "ims/files/pcscf/pcscf_init.sh",
+  "ims/files/rtpengine/rtpengine_init.sh",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = ["2020-2025 Supreeth Herle", "Copyright (C) 2026 Intel Corporation"]
+SPDX-License-Identifier = "BSD-2-Clause"

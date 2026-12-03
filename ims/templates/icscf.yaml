@@ -1,0 +1,38 @@
+{{/*
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+*/}}
+{{- if .Values.icscf.deploy }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: icscf
+  labels:
+{{ tuple "icscf" . | include "ims.labels" | indent 4 }}
+data:
+{{- include "ims.configData" (dict "ctx" . "dir" "icscf") | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: icscf
+  labels:
+{{ tuple "icscf" . | include "ims.labels" | indent 4 }}
+spec:
+  selector:
+{{ tuple "icscf" . | include "ims.labels" | indent 4 }}
+  ports:
+    - name: sip-udp
+      port: {{ .Values.icscf.sipPort }}
+      protocol: UDP
+    - name: sip-tcp
+      port: {{ .Values.icscf.sipPort }}
+      protocol: TCP
+    - name: diameter
+      port: {{ .Values.icscf.diameterPort }}
+      protocol: TCP
+---
+{{ include "ims.kamailio" (dict "ctx" . "name" "icscf" "ipVar" "ICSCF_IP" "ipValue" "$(POD_IP)" "port" .Values.icscf.sipPort "hostNet" false "privileged" false) }}
+{{- end }}

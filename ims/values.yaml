@@ -1,0 +1,137 @@
+# Copyright (C) 2026 Intel Corporation
+#
+# SPDX-License-Identifier: Apache-2.0
+
+images:
+  repository: "aetherproject/"
+  tags:
+    dns: ims-dns:rel-1.0.0
+    mysql: ims-mysql:rel-1.0.0
+    pyhss: ims-pyhss:rel-1.0.0
+    rtpengine: ims-rtpengine:rel-1.0.0
+    # I-CSCF, S-CSCF, P-CSCF and SMSC run the same image
+    kamailio: ims-kamailio:rel-1.0.0
+  pullPolicy: IfNotPresent
+  # pullSecrets:
+  #   - name: regcred
+
+# PLMN of the IMS domain: ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org. A 2 digit MNC
+# is padded to 3 digits, as the init scripts do.
+mcc: "001"
+mnc: "01"
+
+# Address the UEs reach the P-CSCF and RTPengine at, through the UPF. Required.
+# The two run in the network of the node that owns it, so it is an address of
+# that node. It is also what the SMF gives the UEs as the P-CSCF (SMF
+# pcscfInfos.ipv4).
+pcscfIp: ""
+
+# DNS domain of the cluster.
+clusterDomain: cluster.local
+
+# Node selection: nodeSelector applies to every pod, hostNodeSelector also to the
+# P-CSCF and RTPengine, which have to run on the node whose address is pcscfIp.
+nodeSelector: {}
+hostNodeSelector: {}
+
+# The AF of the SD-Core (N5): the P-CSCF asks it for QoS at
+# http://<host>:<port>/api/nf. Reached through the cluster DNS, so the SD-Core
+# needs no external address for it.
+af:
+  host: af.aether-5gc.svc.cluster.local
+  port: 7782
+
+# The IMS DNS serves the IMS zones and forwards everything else to the cluster
+# DNS; the IMS pods use it as their only resolver. Its Service needs a fixed
+# address, a free one of the cluster's Service CIDR.
+dns:
+  deploy: true
+  clusterIP: ""
+  resources: {}
+
+mysql:
+  deploy: true
+  persistence:
+    # PyHSS keeps the subscribers here; without a volume they go with the pod.
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+    existingClaim: ""
+  resources: {}
+
+pyhss:
+  deploy: true
+  diameterPort: 3875
+  # REST API to provision the subscribers (the Docker Compose deployment publishes it on the host).
+  api:
+    port: 8080
+    serviceType: ClusterIP
+    # nodePort: 30880
+  resources: {}
+
+icscf:
+  deploy: true
+  sipPort: 4060
+  diameterPort: 3869
+  resources: {}
+
+scscf:
+  deploy: true
+  sipPort: 6060
+  diameterPort: 3870
+  resources: {}
+
+smsc:
+  deploy: true
+  sipPort: 7090
+  resources: {}
+
+# Runs in the node's network namespace, at pcscfIp:5060, without privileges.
+pcscf:
+  deploy: true
+  diameterPort: 3871
+  # Sets net.{ipv4,ipv6}.ip_nonlocal_bind on the node, which the Docker Compose image always did, and
+  # makes the pod privileged to be able to. Only needed when pcscfIp is not an address the node
+  # owns when the P-CSCF starts (a floating address that another node may hold).
+  nonlocalBind: false
+  resources: {}
+
+# Runs privileged, in the node's network namespace, at pcscfIp.
+rtpengine:
+  deploy: true
+  ngPort: 2223
+  portMin: 49000
+  portMax: 50000
+  resources: {}
+
+# Subscribers of the IMS, provisioned in PyHSS after the install (and again on
+# every upgrade) by a Job that calls its REST API. They are ranges, as in simapp
+# of the SD-Core, whose IMSIs and keys they have to match; the MSISDN of each
+# IMSI of a range is msisdnStart plus its offset. What exists is kept (keys are
+# not updated), what is missing is created.
+provisioning:
+  enabled: false
+  # Sent as the Provisioning-Key header; only needed when PyHSS runs with
+  # lock_provisioning, which its shipped configuration does not.
+  provisioningKey: ""
+  # Requests in parallel; PyHSS fills its database in a non-overlapping fashion.
+  workers: 1
+  apns:
+    - name: internet
+      ambrDl: 0
+      ambrUl: 0
+    - name: ims
+      ambrDl: 0
+      ambrUl: 0
+  defaultApn: internet
+  # APNs a subscriber may use; empty means all of apns.
+  apnList: []
+  subscribers: []
+  # - imsiStart: "001010100007500"
+  #   imsiEnd: "001010100007899"
+  #   msisdnStart: "9000000000"
+  #   key: "5122250214c33e723a5dd523fc145fc0"
+  #   opc: "981d464c7c52eb6e5036234984ad0bcf"
+  #   amf: "8000"
+  #   sqn: 0
+  resources: {}
