@@ -77,9 +77,13 @@ privileged, as it does in the Compose file (and the P-CSCF too, with `pcscf.nonl
 Verified: `helm lint`, `helm template`, and `kubectl apply --dry-run=server` against an RKE2 cluster accept the
 rendered objects, the DNS substitutions of `files/dns/dns_init.sh` produce the expected zones, and the
 provisioning script passes its tests against a fake PyHSS (not the real one: the payloads follow the README and
-the PyHSS 1.0.2 source). **Not verified:** that the pods start and that a VoNR call works. In particular untested are MySQL's first start on a
-fresh volume, the cluster DNS forwarding from the IMS DNS, and SIP between the components through Service
-addresses.
+the PyHSS 1.0.2 source).
+
+Deployed by the [Aether OnRamp](https://github.com/opennetworkinglab/aether-onramp) IMS blueprint on a
+single-node cluster, the chart has also been tested end to end: the pods start (MySQL on a fresh volume), PyHSS is
+provisioned, and VoNR calls succeed between two pairs of phones, which exercises the IMS DNS, SIP between the
+components through Service addresses, and RTPengine. **Not verified:** the P-CSCF and RTPengine on a node other
+than the one the UPF routes through (`hostNodeSelector` on a multi-node cluster).
 
 ## Provisioning the subscribers
 
