@@ -26,6 +26,9 @@ Only releases are published. A merge to `main` that sets `VERSION` to a release,
 tags `v0.0.2` and publishes the chart as `0.0.2`; the version then moves on to `0.0.3-dev`. Merges with
 `VERSION` at a `-dev` version publish nothing.
 
+If publishing fails, re-run the failed workflow run: a release whose tag already points to that commit
+is kept as is, and charts already in the registry are skipped.
+
 ## Install
 
 ```
