@@ -5,12 +5,12 @@
 images:
   repository: "aetherproject/"
   tags:
-    dns: ims-dns:rel-1.0.0
-    mysql: ims-mysql:rel-1.0.0
-    pyhss: ims-pyhss:rel-1.0.0
-    rtpengine: ims-rtpengine:rel-1.0.0
+    dns: ims-dns:rel-1.1.0
+    mysql: ims-mysql:rel-1.1.0
+    pyhss: ims-pyhss:rel-1.1.0
+    rtpengine: ims-rtpengine:rel-1.1.0
     # I-CSCF, S-CSCF, P-CSCF and SMSC run the same image
-    kamailio: ims-kamailio:rel-1.0.0
+    kamailio: ims-kamailio:rel-1.1.0
   pullPolicy: IfNotPresent
   # pullSecrets:
   #   - name: regcred
