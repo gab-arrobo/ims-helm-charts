@@ -64,6 +64,37 @@ imagePullSecrets:
 {{- end -}}
 
 {{/*
+securityContext of the containers of a component, its init containers included:
+securityContext, with <name>.securityContext merged over it and then what the
+chart needs of the container (required, e.g. privileged) merged over both.
+The capabilities the chart adds are added to those of the values, not put in
+their place, and a privileged container gets allowPrivilegeEscalation: true,
+since Kubernetes rejects a privileged container that sets it to false.
+Nothing when that is empty; otherwise a new line and the field, indented by
+indent (10 by default, a container of a Deployment).
+Usage: {{- include "ims.securityContext" (dict "ctx" . "name" "mysql") }}
+*/}}
+{{- define "ims.securityContext" -}}
+{{- $sc := deepCopy (.ctx.Values.securityContext | default dict) -}}
+{{- $component := index .ctx.Values .name | default dict -}}
+{{- $sc = mustMergeOverwrite $sc (deepCopy ($component.securityContext | default dict)) -}}
+{{- with .required -}}
+{{- $add := list -}}
+{{- with $sc.capabilities }}{{ $add = .add | default list }}{{ end -}}
+{{- $sc = mustMergeOverwrite $sc (deepCopy .) -}}
+{{- with .capabilities -}}
+{{- $_ := set $sc.capabilities "add" (concat $add (.add | default list) | uniq) -}}
+{{- end -}}
+{{- if .privileged -}}
+{{- $_ := set $sc "allowPrivilegeEscalation" true -}}
+{{- end -}}
+{{- end -}}
+{{- if $sc -}}
+{{- dict "securityContext" $sc | toYaml | trimSuffix "\n" | nindent (.indent | default 10) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The ConfigMap data of a component: every file of files/<dir>/, with the "/" of
 its path replaced by "__" because a ConfigMap key cannot hold one.
 Usage: {{- include "ims.configData" (dict "ctx" . "dir" "pcscf") | nindent 2 }}

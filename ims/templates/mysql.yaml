@@ -65,6 +65,7 @@ spec:
         - name: init-data
           image: {{ .Values.images.repository }}{{ .Values.images.tags.mysql }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- include "ims.securityContext" (dict "ctx" . "name" "mysql") }}
           command: ["sh", "-ec"]
           args:
             - |
@@ -87,6 +88,7 @@ spec:
         - name: mysql
           image: {{ .Values.images.repository }}{{ .Values.images.tags.mysql }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- include "ims.securityContext" (dict "ctx" . "name" "mysql") }}
           ports:
             - containerPort: 3306
           # The image's own start-up restarts the server before it opens the port to the network.

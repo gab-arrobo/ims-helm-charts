@@ -50,6 +50,7 @@ spec:
         - name: wait-dns
           image: {{ $ctx.Values.images.repository }}{{ $ctx.Values.images.tags.kamailio }}
           imagePullPolicy: {{ $ctx.Values.images.pullPolicy }}
+          {{- include "ims.securityContext" (dict "ctx" $ctx "name" $name) }}
           env:
             - name: MCC
               value: {{ $ctx.Values.mcc | quote }}
@@ -64,12 +65,8 @@ spec:
         - name: {{ $name }}
           image: {{ $ctx.Values.images.repository }}{{ $ctx.Values.images.tags.kamailio }}
           imagePullPolicy: {{ $ctx.Values.images.pullPolicy }}
-          {{- if .privileged }}
-          securityContext:
-            privileged: true
-            capabilities:
-              add: ["NET_ADMIN"]
-          {{- end }}
+          {{- $required := .privileged | ternary (dict "privileged" true "capabilities" (dict "add" (list "NET_ADMIN"))) dict }}
+          {{- include "ims.securityContext" (dict "ctx" $ctx "name" $name "required" $required) }}
           env:
             {{- include "ims.commonEnv" $ctx | nindent 12 }}
             - name: COMPONENT_NAME

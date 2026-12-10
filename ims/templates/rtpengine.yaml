@@ -41,10 +41,7 @@ spec:
         - name: rtpengine
           image: {{ .Values.images.repository }}{{ .Values.images.tags.rtpengine }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
-          securityContext:
-            privileged: true
-            capabilities:
-              add: ["NET_ADMIN"]
+          {{- include "ims.securityContext" (dict "ctx" . "name" "rtpengine" "required" (dict "privileged" true "capabilities" (dict "add" (list "NET_ADMIN")))) }}
           env:
             - name: TABLE
               value: "0"

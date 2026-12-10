@@ -34,6 +34,19 @@ clusterDomain: cluster.local
 nodeSelector: {}
 hostNodeSelector: {}
 
+# securityContext of every container (init containers included), e.g. to run
+# them unconfined by AppArmor where the node's profile keeps a container from
+# signalling its own processes (MySQL then fails with "pkill: ... Permission
+# denied" and "A mysqld process already exists"):
+#   securityContext:
+#     appArmorProfile:
+#       type: Unconfined
+# <component>.securityContext is merged over it for that component's
+# containers; what the chart needs (privileged and NET_ADMIN, for RTPengine
+# and for the P-CSCF with nonlocalBind) is merged over both: its capabilities
+# are added to those given here, and allowPrivilegeEscalation is true there.
+securityContext: {}
+
 # The AF of the SD-Core (N5): the P-CSCF asks it for QoS at
 # http://<host>:<port>/api/nf. Reached through the cluster DNS, so the SD-Core
 # needs no external address for it.
@@ -48,6 +61,7 @@ dns:
   deploy: true
   clusterIP: ""
   resources: {}
+  securityContext: {}
 
 mysql:
   deploy: true
@@ -58,6 +72,7 @@ mysql:
     storageClass: ""
     existingClaim: ""
   resources: {}
+  securityContext: {}
 
 pyhss:
   deploy: true
@@ -68,23 +83,27 @@ pyhss:
     serviceType: ClusterIP
     # nodePort: 30880
   resources: {}
+  securityContext: {}
 
 icscf:
   deploy: true
   sipPort: 4060
   diameterPort: 3869
   resources: {}
+  securityContext: {}
 
 scscf:
   deploy: true
   sipPort: 6060
   diameterPort: 3870
   resources: {}
+  securityContext: {}
 
 smsc:
   deploy: true
   sipPort: 7090
   resources: {}
+  securityContext: {}
 
 # Runs in the node's network namespace, at pcscfIp:5060, without privileges.
 pcscf:
@@ -95,6 +114,7 @@ pcscf:
   # owns when the P-CSCF starts (a floating address that another node may hold).
   nonlocalBind: false
   resources: {}
+  securityContext: {}
 
 # Runs privileged, in the node's network namespace, at pcscfIp.
 rtpengine:
@@ -103,6 +123,7 @@ rtpengine:
   portMin: 49000
   portMax: 50000
   resources: {}
+  securityContext: {}
 
 # Subscribers of the IMS, provisioned in PyHSS after the install (and again on
 # every upgrade) by a Job that calls its REST API. They are ranges, as in simapp
@@ -135,3 +156,4 @@ provisioning:
   #   amf: "8000"
   #   sqn: 0
   resources: {}
+  securityContext: {}

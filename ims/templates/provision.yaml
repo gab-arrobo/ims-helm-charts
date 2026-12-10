@@ -49,6 +49,7 @@ spec:
           # The PyHSS image has Python 3, which the script needs.
           image: {{ .Values.images.repository }}{{ .Values.images.tags.pyhss }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- include "ims.securityContext" (dict "ctx" . "name" "provisioning") }}
           command: ["python3", "/scripts/provision.py"]
           env:
             - name: PYHSS_URL

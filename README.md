@@ -44,11 +44,21 @@ helm install ims ./ims -n ims --create-namespace \
 | `mcc`, `mnc` | PLMN of the IMS domain `ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org`. |
 | `af.host`, `af.port` | Where the P-CSCF finds the AF. Default `af.aether-5gc.svc.cluster.local:7782`. |
 | `nodeSelector`, `hostNodeSelector` | Pin the pods; `hostNodeSelector` is for the P-CSCF and RTPengine, which have to be on the node of `pcscfIp`. |
+| `securityContext`, `<component>.securityContext` | `securityContext` of every container, init containers included; the one of a component (`mysql`, `pyhss`, `icscf`, `provisioning`, ...) is merged over it, and what the chart needs (`privileged`, with `allowPrivilegeEscalation: true`, and `NET_ADMIN`, added to the capabilities given) over both. See below. |
 
 See `ims/values.yaml` for the rest.
 
 The namespace must allow privileged pods (`pod-security.kubernetes.io/enforce: privileged`): RTPengine runs
 privileged, as it does in the Compose file (and the P-CSCF too, with `pcscf.nonlocalBind`).
+
+On some nodes (seen on Ubuntu 26.04 with containerd 2.3) the container runtime's AppArmor profile keeps a
+container from signalling its own processes. MySQL then never starts ("pkill: killing pid ... failed:
+Permission denied", then "A mysqld process already exists"), and with it PyHSS, the CSCFs and the SMSC.
+Run the containers unconfined by AppArmor there:
+
+```
+--set securityContext.appArmorProfile.type=Unconfined
+```
 
 ## How it differs from Docker Compose
 

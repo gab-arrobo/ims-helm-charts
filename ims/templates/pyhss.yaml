@@ -60,6 +60,7 @@ spec:
         - name: pyhss
           image: {{ .Values.images.repository }}{{ .Values.images.tags.pyhss }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- include "ims.securityContext" (dict "ctx" . "name" "pyhss") }}
           env:
             {{- include "ims.commonEnv" . | nindent 12 }}
             - name: PYHSS_IP
